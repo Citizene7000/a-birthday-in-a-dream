@@ -796,23 +796,107 @@
   }
 
   /* ───────── music, loading, errors ───────── */
-  .music {
-    @apply absolute flex items-center gap-1 rounded-full border p-1;
+  /* The corner holding the sound-effects switch and the music player, side by side. */
+  .audio-controls {
+    @apply absolute flex flex-wrap items-start justify-end gap-2;
     top: max(0.7rem, env(safe-area-inset-top));
     right: 0.7rem;
     z-index: 5;
+    max-width: calc(100% - 1.4rem);
+  }
+  .music,
+  .sfx {
+    @apply flex items-center gap-1 rounded-full border p-1;
     background: rgb(255 249 242 / 0.9);
     border-color: var(--color-champagne);
     box-shadow: 0 8px 20px -14px rgb(85 60 120 / 0.7);
   }
-  .music button {
+  .music button,
+  .sfx-toggle {
     @apply inline-flex cursor-pointer items-center justify-center rounded-full;
     width: 44px;
     height: 44px;
     color: #5c4676;
   }
-  .music button:hover {
+  .music button:hover,
+  .sfx-toggle:hover {
     background: var(--color-soft-lavender);
+  }
+  /* While the music pill is wide (it is asking for a tap, or reporting that it has no file), the effects
+     pill gives way instead of wrapping onto the page: first its slider, then, on the narrowest phones
+     during the tap prompt, the pill itself. Nothing changes where the music pill sits. It all returns
+     as soon as the music pill is back to normal. */
+  @media (max-width: 600px) {
+    .audio-controls[data-music='blocked'] .sfx-volume,
+    .audio-controls[data-music='unavailable'] .sfx-volume {
+      display: none;
+    }
+  }
+  @media (max-width: 349px) {
+    .audio-controls[data-music='blocked'] .sfx {
+      display: none;
+    }
+  }
+  /* sound effects: lit when on, a slash through the sparkle when off */
+  .sfx-toggle {
+    @apply relative;
+  }
+  .sfx-toggle[aria-pressed='true'] {
+    background: var(--color-soft-lavender);
+  }
+  .sfx-slash {
+    @apply absolute;
+    left: 11px;
+    top: 21px;
+    width: 22px;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+    box-shadow: 0 0 0 1.5px rgb(255 249 242);
+    transform: rotate(45deg);
+  }
+  .sfx-volume {
+    @apply cursor-pointer;
+    -webkit-appearance: none;
+    appearance: none;
+    width: 4.75rem;
+    height: 44px;
+    margin: 0 0.45rem 0 0.1rem;
+    background: transparent;
+    --track: #9b86b8;
+  }
+  .sfx-volume::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: linear-gradient(to right, var(--color-deep-lavender) var(--fill), var(--track) var(--fill));
+  }
+  .sfx-volume::-moz-range-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--track);
+  }
+  .sfx-volume::-moz-range-progress {
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--color-deep-lavender);
+  }
+  .sfx-volume::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    margin-top: -7px;
+    border-radius: 9999px;
+    border: 2px solid var(--color-deep-lavender);
+    background: var(--color-ivory);
+    box-shadow: 0 2px 6px -2px rgb(85 60 120 / 0.6);
+  }
+  .sfx-volume::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    border: 2px solid var(--color-deep-lavender);
+    background: var(--color-ivory);
+    box-shadow: 0 2px 6px -2px rgb(85 60 120 / 0.6);
   }
   .music-note,
   .music-off {

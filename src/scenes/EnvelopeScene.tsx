@@ -12,6 +12,8 @@ interface EnvelopeSceneProps {
   focusOnMount: boolean;
   onOpen: () => void;
   onFlapOpened: () => void;
+  /** The letter is about to slide up out of the envelope. */
+  onLetterRise: () => void;
   /** The letter is clear of the envelope; here is where it sits on screen. */
   onLetterOut: (rect: DOMRect) => void;
   /** Set once the reading letter has taken over from the small one. */
@@ -25,6 +27,7 @@ export function EnvelopeScene({
   focusOnMount,
   onOpen,
   onFlapOpened,
+  onLetterRise,
   onLetterOut,
   letterHandedOver,
 }: EnvelopeSceneProps) {
@@ -37,8 +40,8 @@ export function EnvelopeScene({
   const [sealBroken, setSealBroken] = useState(false);
 
   // Callbacks are read through a ref so a parent re-render never restarts the sequence.
-  const callbacks = useRef({ onFlapOpened, onLetterOut });
-  callbacks.current = { onFlapOpened, onLetterOut };
+  const callbacks = useRef({ onFlapOpened, onLetterRise, onLetterOut });
+  callbacks.current = { onFlapOpened, onLetterRise, onLetterOut };
 
   useEffect(() => {
     if (focusOnMount) buttonRef.current?.focus({ preventScroll: true });
@@ -73,6 +76,7 @@ export function EnvelopeScene({
       if (cancelled) return;
 
       // 5 & 6. the letter slides up and out while the envelope sinks to make room
+      callbacks.current.onLetterRise();
       if (!reduced) {
         await Promise.all([
           run('[data-part="letter"]', { y: '-112%' }, { duration: 1.7, ease: ease.soft }),

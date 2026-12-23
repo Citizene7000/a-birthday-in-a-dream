@@ -1,3 +1,5 @@
+import type { SfxName } from '../config/soundEffects';
+
 /** Shape of public/data/birthday.json after validation: every field is present and typed. */
 export interface BirthdayConfig {
   recipient: {
@@ -31,6 +33,15 @@ export interface BirthdayConfig {
     volume: number;
   };
   effects: EffectsConfig;
+  soundEffects: SoundEffectsConfig;
+}
+
+export interface SoundEffectsConfig {
+  enabled: boolean;
+  /** 0 to 1: the loudest the effects get. Visitors can turn them down from there, never up. */
+  volume: number;
+  /** A site path or http(s) address per sound. An empty string switches that one sound off. */
+  sounds: Record<SfxName, string>;
 }
 
 export interface EffectsConfig {

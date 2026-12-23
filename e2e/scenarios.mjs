@@ -1,5 +1,5 @@
 /**
- * End-to-end checks for the 13 scenarios in the brief, run in real Chromium against the
+ * End-to-end checks for the 13 scenarios in the brief (plus 14a–14i for the sound effects), run in real Chromium against the
  * production build (dist/). Each test edits a private copy of birthday.json on disk,
  * exactly as the site owner would, and reloads the page.
  *
@@ -7,7 +7,7 @@
  *
  * One-time setup: npx playwright install chromium
  */
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
@@ -29,6 +29,8 @@ const originalJson = readFileSync(dataFile, 'utf8');
 const original = JSON.parse(originalJson);
 const audioFile = join(site, 'audio', 'birthday-piano.mp3');
 const originalAudio = readFileSync(audioFile);
+const sfxDir = join(site, 'audio', 'sfx');
+const originalSfx = Object.fromEntries(readdirSync(sfxDir).map((name) => [name, readFileSync(join(sfxDir, name))]));
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png' };
 const server = createServer((request, response) => {
@@ -58,6 +60,9 @@ const resetFiles = () => {
   writeFileSync(dataFile, originalJson);
   mkdirSync(join(site, 'audio'), { recursive: true });
   writeFileSync(audioFile, originalAudio);
+  rmSync(sfxDir, { recursive: true, force: true });
+  mkdirSync(sfxDir, { recursive: true });
+  for (const [name, bytes] of Object.entries(originalSfx)) writeFileSync(join(sfxDir, name), bytes);
 };
 
 const START = Date.parse('2027-01-14T17:00:00Z'); // 2027-01-15 00:00 in Asia/Ho_Chi_Minh
@@ -94,6 +99,65 @@ async function open({ now, fixed = true, viewport = { width: 390, height: 844 },
       return window.__rejectPlay ? Promise.reject(new DOMException('blocked', 'NotAllowedError')) : play.apply(this, args);
     };
   });
+  // A passive recorder for everything the sound effects do, so tests can read what a listener would hear.
+  await page.addInitScript(() => {
+    window.__sfx = []; // start / stop / status events, in order
+    window.__contexts = [];
+    window.__gains = [];
+    window.__audios = [];
+    window.__blockAudio = false; // true: the browser refuses to start audio
+    const nameOf = (url) => (url ? url.replace(/^.*\/audio\/sfx\//, '').replace(/\.mp3.*$/, '') : '?');
+    const bufferUrl = new WeakMap();
+    const realFetch = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await realFetch.apply(window, args);
+      const url = String(args[0] instanceof Request ? args[0].url : args[0]);
+      if (url.includes('/audio/sfx/')) {
+        const arrayBuffer = response.arrayBuffer.bind(response);
+        response.arrayBuffer = async () => { const bytes = await arrayBuffer(); bufferUrl.set(bytes, url); return bytes; };
+      }
+      return response;
+    };
+    const decode = BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData = function (data, ok, fail) {
+      const url = bufferUrl.get(data);
+      return decode.call(this, data).then(
+        (buffer) => { buffer.__name = nameOf(url); ok?.(buffer); return buffer; },
+        (error) => { fail?.(error); throw error; },
+      );
+    };
+    const NativeContext = window.AudioContext;
+    const nativeState = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'state').get;
+    window.AudioContext = class extends NativeContext {
+      constructor(...args) {
+        super(...args);
+        window.__contexts.push(this);
+        Object.defineProperty(this, 'state', { configurable: true, get: () => (window.__blockAudio ? 'suspended' : nativeState.call(this)) });
+        const resume = this.resume.bind(this);
+        this.resume = () => (window.__blockAudio ? Promise.reject(new DOMException('The AudioContext was not allowed to start.', 'NotAllowedError')) : resume());
+      }
+    };
+    const createGain = BaseAudioContext.prototype.createGain;
+    BaseAudioContext.prototype.createGain = function (...args) { const node = createGain.apply(this, args); window.__gains.push(node); return node; };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
+      window.__sfx.push({ kind: 'start', name: this.buffer?.__name ?? '?', at: performance.now(), when, ctxTime: this.context.currentTime, state: this.context.state, duration: this.buffer?.duration ?? 0, status: document.querySelector('[data-testid=birthday-experience]')?.getAttribute('data-status') ?? null });
+      return start.call(this, when, ...rest);
+    };
+    const stop = AudioBufferSourceNode.prototype.stop;
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      window.__sfx.push({ kind: 'stop', name: this.buffer?.__name ?? '?', at: performance.now() });
+      return stop.apply(this, args);
+    };
+    const NativeAudio = window.Audio;
+    window.Audio = function (...args) { const element = new NativeAudio(...args); window.__audios.push(element); return element; };
+    window.Audio.prototype = NativeAudio.prototype;
+    const note = () => {
+      const status = document.querySelector('[data-testid=birthday-experience]')?.getAttribute('data-status');
+      if (status && window.__lastStatus !== status) { window.__lastStatus = status; window.__sfx.push({ kind: 'status', status, at: performance.now() }); }
+    };
+    new MutationObserver(note).observe(document, { subtree: true, attributes: true, childList: true, attributeFilter: ['data-status'] });
+  });
   await page.goto(base);
   return { page, context, problems };
 }
@@ -106,6 +170,13 @@ const toReading = async (page) => { await openEnvelope(page); await waitStatus(p
 const skip = (page) => page.getByRole('button', { name: 'Skip animation' }).click();
 const toCelebration = async (page) => { await toReading(page); await skip(page); await page.getByRole('button', { name: 'Continue to the celebration' }).click(); await page.getByTestId('celebration-scene').waitFor(); };
 const toFinal = async (page) => { await toCelebration(page); await page.getByRole('button', { name: 'Blow out the candles' }).click(); await page.getByRole('button', { name: 'See your final wish' }).click(); await page.getByTestId('final-scene').waitFor(); };
+// what the sound effects did, as recorded in the page
+const sfxEvents = (page) => page.evaluate(() => window.__sfx.slice());
+const startsOf = (events, name) => events.filter((e) => e.kind === 'start' && (name === undefined || e.name === name));
+const startNames = (events) => startsOf(events).map((e) => e.name);
+const waitStarts = (page, name, count = 1, timeout = 20000) =>
+  page.waitForFunction(([wanted, n]) => window.__sfx.filter((e) => e.kind === 'start' && e.name === wanted).length >= n, [name, count], { timeout });
+const unlit = (page) => page.waitForFunction(() => document.querySelectorAll('[data-testid=candle][data-lit=true]').length === 0, null, { timeout: 8000 });
 const visibleText = (page) => page.evaluate(() => document.body.innerText);
 const sidewaysScrollable = (page) => page.evaluate(() => [document.scrollingElement, ...document.querySelectorAll('.scene, .letter-scroll')].some((el) => { const before = el.scrollLeft; el.scrollLeft = 60; const moved = el.scrollLeft !== before; el.scrollLeft = before; return moved; }));
 
@@ -542,6 +613,415 @@ await test('13 Editing birthday.json changes the site without touching the code'
   await two.page.getByRole('button', { name: 'See your final wish' }).click();
   await two.page.getByTestId('final-scene').waitFor();
   check((await visibleText(two.page)).includes('Chúc mọi ước mơ thành sự thật.'), 'new final wish');
+});
+
+// ───────────────────────────── TEST 14: sound effects ─────────────────────────────
+await test('14a Each sound plays at its own animation moment, once, and plays again after Replay', async (track) => {
+  const { page } = await track({ now: START + 1000 });
+  await page.getByTestId('envelope-scene').waitFor();
+  await page.getByTestId('sfx-control').waitFor(); // the files have downloaded
+  await page.waitForTimeout(1200);
+  equal(await page.evaluate(() => window.__contexts.length), 0, 'no audio context before the first tap');
+  equal(startNames(await sfxEvents(page)), [], 'silence before the first tap');
+
+  // the first tap, made the way a phone makes it: a touch; then fifteen impatient ones
+  await page.getByRole('button', { name: 'Open your birthday envelope' }).tap({ force: true });
+  await waitStarts(page, 'envelope-open');
+  await page.evaluate(() => { const b = document.querySelector('.env-button'); for (let i = 0; i < 15; i += 1) b.click(); });
+  await waitStatus(page, 'READING');
+  await waitStarts(page, 'magical-chime');
+  await page.waitForTimeout(600);
+  let events = await sfxEvents(page);
+  equal(startNames(events), ['envelope-open', 'letter-emerge', 'magical-chime'], 'opening, letter, sparkle: once each, in this order');
+  equal(await page.evaluate(() => window.__contexts.length), 1, 'one audio context for the whole visit');
+  equal(await page.evaluate(() => window.__contexts[0].state), 'running', 'the tap unlocked audio');
+
+  const at = (status) => events.find((e) => e.kind === 'status' && e.status === status).at;
+  const [open] = startsOf(events, 'envelope-open');
+  const [letter] = startsOf(events, 'letter-emerge');
+  const [chime] = startsOf(events, 'magical-chime');
+  check(open.status === 'OPENING' && open.at - at('OPENING') < 250, `opening sound starts with the opening (${Math.round(open.at - at('OPENING'))}ms after the state began)`);
+  check(open.duration > 2 && letter.duration > 2 && chime.duration > 1, 'all three files decoded as real audio');
+  check(letter.status === 'LETTER_EMERGING', 'letter sound belongs to the letter-emerging state');
+  const lateBy = letter.at - at('LETTER_EMERGING');
+  check(lateBy > 250 && lateBy < 800, `letter sound waits for the rise itself, which begins 350ms after the flap (${Math.round(lateBy)}ms)`);
+  check(letter.at - open.at > 2500, `letter sound is not at the click (${Math.round(letter.at - open.at)}ms later)`);
+  check(chime.status === 'READING' && chime.at - at('READING') < 250, `sparkle as the letter settles (${Math.round(chime.at - at('READING'))}ms after reading begins)`);
+  check(Math.abs(letter.at + letter.duration * 1000 - chime.at) < 600, 'the paper sound ends as the sparkle begins');
+  const gain = await page.evaluate(() => window.__gains[0].gain.value);
+  check(Math.abs(gain - 0.65) < 0.001, `master volume is the configured 0.65 (${gain})`);
+
+  await skip(page);
+  await page.getByRole('button', { name: 'Continue to the celebration' }).click();
+  await page.getByTestId('celebration-scene').waitFor();
+  await waitStarts(page, 'celebration-chime');
+  await page.waitForTimeout(1500);
+  equal(startsOf(await sfxEvents(page), 'candle-blow').length, 0, 'no candle sound while the candles are lit');
+
+  await page.getByRole('button', { name: 'Blow out the candles' }).click();
+  await unlit(page);
+  await waitStarts(page, 'magical-chime', 2);
+  await page.waitForTimeout(2500);
+  events = await sfxEvents(page);
+  equal(startsOf(events, 'candle-blow').length, 1, 'one candle sound for the whole blow');
+  const sparkle = startsOf(events, 'magical-chime')[1];
+  const delay = sparkle.when - sparkle.ctxTime;
+  check(delay > 0.3 && delay < 0.5, `the sparkle follows the blow by about half a second (${delay.toFixed(2)}s)`);
+  const before = startNames(events).length;
+  const box = await page.locator('.cake').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * (50 / 410));
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * (50 / 410), { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(800);
+  equal(startNames(await sfxEvents(page)).length, before, 'sweeping over candles that are already out makes no sound');
+
+  await page.getByRole('button', { name: 'See your final wish' }).click();
+  await waitStarts(page, 'scene-transition');
+  equal(startsOf(await sfxEvents(page), 'scene-transition')[0].status, 'FINISHED', 'arrival sound belongs to the final scene');
+
+  // Replay while that sound is still ringing: it is cut, and nothing plays by itself afterwards
+  await page.getByTestId('sfx-volume').fill('0.5'); // a visitor's choice, which Replay must keep
+  const mark = (await sfxEvents(page)).length;
+  await page.getByRole('button', { name: 'Replay the surprise' }).dispatchEvent('click');
+  await waitStatus(page, 'CLOSED');
+  await page.waitForTimeout(1800);
+  events = await sfxEvents(page);
+  const after = events.slice(mark);
+  check(after.some((e) => e.kind === 'stop' && e.name === 'scene-transition'), 'replay stopped the sound that was still playing');
+  equal(startNames(after), ['button-tap'], 'after Replay only its own soft tick is heard');
+  equal(await page.evaluate(() => window.__marker), 'same-page', 'the page did not reload');
+  equal(await page.getByTestId('sfx-volume').getAttribute('aria-valuetext'), '50%', "the visitor's volume survives Replay");
+  equal(await page.getByTestId('sfx-toggle').getAttribute('aria-pressed'), 'true', "and so does the switch");
+  check(Math.abs((await page.evaluate(() => window.__gains[0].gain.value)) - 0.325) < 0.001, 'the engine kept the level too');
+
+  // the second run: every guard has been reset
+  await page.locator('[data-testid=envelope-scene]:not([inert])').waitFor();
+  await openEnvelope(page);
+  await waitStatus(page, 'READING');
+  await waitStarts(page, 'magical-chime', 3);
+  events = await sfxEvents(page);
+  equal(startsOf(events, 'envelope-open').length, 2, 'opening sound plays again');
+  equal(startsOf(events, 'letter-emerge').length, 2, 'letter sound plays again');
+  equal(await page.evaluate(() => window.__contexts.length), 1, 'still one audio context');
+  await skip(page);
+  await page.getByRole('button', { name: 'Continue to the celebration' }).click();
+  await page.getByTestId('celebration-scene').waitFor();
+  await page.getByRole('button', { name: 'Blow out the candles' }).click();
+  await unlit(page);
+  await waitStarts(page, 'candle-blow', 2);
+  equal(startsOf(await sfxEvents(page), 'candle-blow').length, 2, 'candle sound plays again, once');
+});
+
+await test('14b A swipe across the candles gives one candle sound and one sparkle, and only for flames that were lit', async (track) => {
+  const { page } = await track({ now: START + 1000 });
+  await toCelebration(page);
+  await page.waitForTimeout(1500);
+  const box = await page.locator('.cake').boundingBox();
+  const y = box.y + box.height * (50 / 410);
+  // put out some of them, wait, then the rest
+  await page.mouse.move(box.x + box.width * 0.2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, y, { steps: 15 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const lit = await page.locator('[data-testid=candle][data-lit=true]').count();
+  check(lit > 0 && lit < 5, `part of the cake is dark, part is lit (${lit} lit)`);
+  await waitStarts(page, 'candle-blow');
+  equal(startsOf(await sfxEvents(page), 'magical-chime').length, 1, 'no sparkle until the last flame is out (only the letter one so far)');
+  await page.mouse.move(box.x + box.width * 0.45, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.95, y, { steps: 15 });
+  await page.mouse.up();
+  await unlit(page);
+  await waitStarts(page, 'magical-chime', 2);
+  await page.waitForTimeout(2000);
+  const events = await sfxEvents(page);
+  check(startsOf(events, 'candle-blow').length >= 1 && startsOf(events, 'candle-blow').length <= 2, `a candle sound per burst of flames (${startsOf(events, 'candle-blow').length})`);
+  equal(startsOf(events, 'magical-chime').length, 2, 'one sparkle for the wish');
+});
+
+await test('14c Muting the effects leaves the music playing, and muting the music leaves the effects playing', async (track) => {
+  const { page } = await track({ now: START + 1000 });
+  await page.getByTestId('sfx-control').waitFor();
+  await toReading(page);
+  await page.waitForFunction(() => document.querySelector('[data-testid=music-player]')?.getAttribute('data-status') === 'playing');
+  const music = () => page.evaluate(() => ({ paused: window.__audios[0].paused, muted: window.__audios[0].muted, volume: window.__audios[0].volume }));
+  equal(await music(), { paused: false, muted: false, volume: 0.35 }, 'music plays at its own volume');
+
+  // effects off: the music does not notice
+  await page.getByTestId('sfx-toggle').click();
+  equal(await page.getByTestId('sfx-toggle').getAttribute('aria-pressed'), 'false', 'the effects switch shows off');
+  equal(await music(), { paused: false, muted: false, volume: 0.35 }, 'music untouched by switching effects off');
+  equal(await page.getByRole('button', { name: 'Mute music' }).getAttribute('aria-pressed'), 'false', 'music player still says unmuted');
+  equal(await page.evaluate(() => window.__plays), 1, 'music was not restarted');
+  const quiet = startNames(await sfxEvents(page)).length;
+  await skip(page);
+  await page.getByRole('button', { name: 'Continue to the celebration' }).click();
+  await page.getByTestId('celebration-scene').waitFor();
+  await page.waitForTimeout(1500);
+  equal(startNames(await sfxEvents(page)).length, quiet, 'not one effect while they are off, in any scene');
+  equal((await music()).paused, false, 'music still playing through the scene change');
+
+  // music muted, effects still off: muting the music does not turn the effects on
+  await page.getByRole('button', { name: 'Mute music' }).click();
+  equal(await page.getByTestId('sfx-toggle').getAttribute('aria-pressed'), 'false', 'muting the music left the effects switch alone');
+  equal((await music()).muted, true, 'music is muted');
+
+  // effects back on while the music is muted: they play, the music stays muted
+  await page.getByTestId('sfx-toggle').click();
+  equal(await page.getByRole('button', { name: 'Unmute music' }).getAttribute('aria-pressed'), 'true', 'music still muted after switching effects on');
+  equal((await music()).muted, true, 'the audio element itself is still muted');
+  await waitStarts(page, 'button-tap');
+  await page.getByRole('button', { name: 'Blow out the candles' }).click();
+  await waitStarts(page, 'candle-blow');
+  const saved = await page.evaluate(() => ({ sfx: JSON.parse(localStorage.getItem('abiad:sfx')), music: JSON.parse(localStorage.getItem('abiad:music')) }));
+  equal([saved.sfx.on, saved.music.muted], [true, true], 'two separate saved preferences');
+
+  // each remembered on the next visit
+  await page.getByTestId('sfx-toggle').click();
+  await page.reload();
+  await page.getByTestId('sfx-control').waitFor();
+  equal(await page.getByTestId('sfx-toggle').getAttribute('aria-pressed'), 'false', 'effects stay off next time');
+  equal(await page.getByRole('button', { name: 'Unmute music' }).count(), 1, 'music stays muted next time');
+  await page.getByTestId('sfx-toggle').click();
+  await page.waitForTimeout(300);
+  equal(await page.getByRole('button', { name: 'Unmute music' }).count(), 1, 'switching effects on does not unmute the music');
+});
+
+await test('14d The volume slider scales the effects, previews itself, and never touches the music', async (track) => {
+  const { page } = await track({ now: START + 1000 });
+  await page.getByTestId('sfx-control').waitFor();
+  const slider = page.getByTestId('sfx-volume');
+  equal(await slider.getAttribute('aria-valuetext'), '100%', 'starts at the configured volume');
+  await openEnvelope(page);
+  await waitStarts(page, 'envelope-open');
+  const gain = () => page.evaluate(() => window.__gains[0].gain.value);
+  check(Math.abs((await gain()) - 0.65) < 0.001, 'configured 0.65');
+  await slider.fill('0.5');
+  check(Math.abs((await gain()) - 0.325) < 0.001, `half the slider is half the volume (${await gain()})`);
+  await slider.fill('0.1');
+  check(Math.abs((await gain()) - 0.065) < 0.001, 'lowest setting is quiet but not silent');
+  equal(await page.evaluate(() => window.__audios[0].volume), 0.35, 'the music volume is its own');
+  equal(JSON.parse(await page.evaluate(() => localStorage.getItem('abiad:sfx'))).level, 0.1, 'remembered');
+
+  // keyboard, with a preview tick once the key is released
+  await slider.focus();
+  await page.waitForFunction(() => window.__sfx.every((e) => e.name !== 'button-tap'));
+  await page.keyboard.press('ArrowRight');
+  await waitStarts(page, 'button-tap');
+  equal(await slider.getAttribute('aria-valuetext'), '15%', 'arrow key moves one step');
+  check(Math.abs((await gain()) - 0.0975) < 0.001, 'and the gain follows');
+  equal(await page.getByTestId('music-player').getAttribute('data-status'), 'playing', 'music unaffected');
+
+  // the slider can be set above the configured volume? never
+  await slider.fill('1');
+  check((await gain()) <= 0.65 + 1e-9, 'never louder than the configured volume');
+
+  // the owner's volume is the ceiling, and a reload keeps the visitor's level
+  setConfig((c) => { c.soundEffects.volume = 0.4; });
+  await page.reload();
+  await page.getByTestId('sfx-control').waitFor();
+  await openEnvelope(page);
+  await waitStarts(page, 'envelope-open');
+  check(Math.abs((await gain()) - 0.4) < 0.001, `configured volume 0.4 is honoured (${await gain()})`);
+});
+
+await test('14e soundEffects in birthday.json: off, per-sound, custom files, mistakes, and old configs', async (track) => {
+  const requests = (page) => { const urls = []; page.on('request', (r) => { if (r.url().includes('/audio/sfx/')) urls.push(r.url().split('/audio/sfx/')[1]); }); return urls; };
+  const play = async (page) => { await toFinal(page); await page.waitForTimeout(600); return sfxEvents(page); };
+
+  // switched off: no control, no download, no context, no sound — and the music is untouched
+  setConfig((c) => { c.soundEffects.enabled = false; });
+  let one = await track({ now: START + 1000 });
+  const asked = requests(one.page);
+  await one.page.reload();
+  await one.page.getByTestId('envelope-scene').waitFor();
+  const off = await play(one.page);
+  equal(startNames(off), [], 'enabled:false is silent');
+  equal(await one.page.getByTestId('sfx-control').count(), 0, 'and shows no control');
+  equal(await one.page.evaluate(() => window.__contexts.length), 0, 'and creates no audio context');
+  equal(asked, [], 'and downloads nothing');
+  equal(await one.page.getByTestId('music-player').getAttribute('data-status'), 'playing', 'the music is unaffected');
+
+  // one sound switched off with an empty path, one replaced by a file of the owner's own
+  writeFileSync(join(sfxDir, 'my-opening.mp3'), originalSfx['envelope-open.mp3']);
+  setConfig((c) => { c.soundEffects.sounds.candleBlow = ''; c.soundEffects.sounds.envelopeOpen = '/audio/sfx/my-opening.mp3'; });
+  one = await track({ now: START + 1000 });
+  const log = await play(one.page);
+  check(startNames(log).includes('my-opening') && !startNames(log).includes('envelope-open'), 'the replaced file is the one that plays');
+  check(!startNames(log).includes('candle-blow'), 'an empty path silences just that sound');
+  check(startNames(log).includes('magical-chime') && startNames(log).includes('celebration-chime'), 'the others still play');
+
+  // mistakes in the block: warnings only, defaults used, nothing broken on screen
+  setConfig((c) => { c.soundEffects = { volume: 'very loud', sounds: { envelopeOpen: 12, mystery: '/x.mp3', candleBlow: 'javascript:alert(1)' } }; });
+  one = await track({ now: START + 1000 });
+  const mistaken = await play(one.page);
+  equal(await one.page.getByTestId('config-error').count(), 0, 'no error screen for a sound-effects mistake');
+  check(startNames(mistaken).includes('envelope-open'), 'default sound used where the value was wrong');
+  check(!startNames(mistaken).includes('candle-blow'), 'an unsafe address is refused');
+  check(!/undefined|\bnull\b|NaN/.test(await visibleText(one.page)), 'nothing technical on screen');
+  check(Math.abs((await one.page.evaluate(() => window.__gains[0].gain.value)) - 0.65) < 0.001, 'default volume');
+
+  // a config written before sound effects existed
+  setConfig((c) => { delete c.soundEffects; });
+  one = await track({ now: START + 1000 });
+  const old = await play(one.page);
+  check(startNames(old).includes('envelope-open') && startNames(old).includes('candle-blow'), 'an old birthday.json gets the default sounds');
+});
+
+await test('14f Missing or damaged sound files never break the site', async (track) => {
+  const errorsOf = (problems) => problems.filter((p) => p.startsWith('pageerror'));
+
+  // every file gone
+  rmSync(sfxDir, { recursive: true, force: true });
+  let one = await track({ now: START + 1000, expectErrors: true });
+  await one.page.getByTestId('envelope-scene').waitFor();
+  await toFinal(one.page);
+  equal(startNames(await sfxEvents(one.page)), [], 'nothing plays');
+  equal(await one.page.getByTestId('sfx-control').count(), 0, 'no dead control is offered');
+  equal(errorsOf(one.problems), [], 'no script errors');
+  equal(await one.page.getByTestId('music-player').getAttribute('data-status'), 'playing', 'the music still plays');
+  check((await visibleText(one.page)).includes(original.message.finalWish), 'the journey still completes');
+  check(!/undefined|\bnull\b|\bNaN\b|\bError\b|failed to|Unable to/.test(await visibleText(one.page)), 'no raw error text shown to the visitor');
+
+  // one file gone: the rest still work
+  resetFiles();
+  rmSync(join(sfxDir, 'letter-emerge.mp3'));
+  one = await track({ now: START + 1000, expectErrors: true });
+  await one.page.getByTestId('sfx-control').waitFor();
+  await toReading(one.page);
+  await waitStarts(one.page, 'magical-chime');
+  equal(startNames(await sfxEvents(one.page)), ['envelope-open', 'magical-chime'], 'the missing letter sound is skipped, the rest play');
+  equal(errorsOf(one.problems), [], 'no script errors');
+
+  // a file that is not audio at all (and one a host answers with a web page)
+  resetFiles();
+  writeFileSync(join(sfxDir, 'candle-blow.mp3'), 'this is not audio');
+  writeFileSync(join(sfxDir, 'scene-transition.mp3'), '<!doctype html><html><body>Not found</body></html>');
+  one = await track({ now: START + 1000, expectErrors: true });
+  await one.page.getByTestId('sfx-control').waitFor();
+  const damaged = await (async () => { await toFinal(one.page); await one.page.waitForTimeout(1200); return sfxEvents(one.page); })();
+  check(!startNames(damaged).includes('candle-blow') && !startNames(damaged).includes('scene-transition'), 'damaged files stay silent');
+  check(startNames(damaged).includes('envelope-open') && startNames(damaged).includes('celebration-chime'), 'healthy files still play');
+  equal(errorsOf(one.problems), [], 'no script errors');
+  equal(await one.page.getByTestId('final-scene').count(), 1, 'the journey completes');
+});
+
+await test('14g A browser that refuses to start audio is handled gracefully, and nothing arrives late', async (track) => {
+  const { page } = await track({ now: START + 1000 });
+  await page.getByTestId('sfx-control').waitFor();
+  await page.evaluate(() => { window.__blockAudio = true; });
+  await toReading(page);
+  equal(startNames(await sfxEvents(page)), [], 'blocked: no sound, no error, and the animation runs on');
+  equal(await page.getByTestId('music-player').getAttribute('data-status'), 'playing', 'the music is a separate thing and plays');
+  await page.waitForTimeout(1200);
+
+  await page.evaluate(() => { window.__blockAudio = false; }); // the browser now agrees
+  await skip(page); // any tap wakes the audio again
+  await waitStarts(page, 'button-tap');
+  await page.getByRole('button', { name: 'Continue to the celebration' }).click();
+  await waitStarts(page, 'celebration-chime');
+  const names = startNames(await sfxEvents(page));
+  check(!names.includes('envelope-open') && !names.includes('letter-emerge') && names.filter((n) => n === 'magical-chime').length === 0, `old sounds did not arrive late (${names.join(', ')})`);
+  equal(await page.getByTestId('sfx-control').getAttribute('data-on'), 'true', 'the control kept showing the visitor\'s choice');
+});
+
+await test('14h Desktop: mouse and keyboard work, and the effects can be reached by keyboard', async (track) => {
+  const { page } = await track({ now: START + 1000, viewport: { width: 1280, height: 720 }, touch: false });
+  await page.getByTestId('sfx-control').waitFor();
+  const reached = [];
+  for (let i = 0; i < 12 && !reached.includes('sfx-volume'); i += 1) {
+    await page.keyboard.press('Tab');
+    reached.push(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.className ?? ''));
+  }
+  check(reached.includes('sfx-toggle') && reached.includes('sfx-volume'), `Tab reaches the switch and the slider (${reached.join(' → ')})`);
+  await page.getByTestId('sfx-toggle').focus();
+  await page.keyboard.press('Space');
+  equal(await page.getByTestId('sfx-toggle').getAttribute('aria-pressed'), 'false', 'Space switches the effects off');
+  await page.keyboard.press('Enter');
+  equal(await page.getByTestId('sfx-toggle').getAttribute('aria-pressed'), 'true', 'Enter switches them on');
+  await waitStarts(page, 'button-tap');
+
+  await page.locator('.env-button').focus();
+  await page.keyboard.press('Enter');
+  await waitStarts(page, 'envelope-open');
+  await waitStatus(page, 'READING');
+  await waitStarts(page, 'magical-chime');
+  equal(startsOf(await sfxEvents(page), 'envelope-open').length, 1, 'once, by keyboard');
+  const hit = await page.evaluate(() => { const r = document.querySelector('.sfx-toggle').getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return el?.closest('.sfx-toggle') !== null; });
+  equal(hit, true, 'nothing covers the switch');
+});
+
+await test('14i The new control fits beside the music player at every size, leaves the music player exactly where it was, and is easy to touch', async (track) => {
+  // Where the original music pill sat (left, top, right, bottom) before sound effects existed, measured on the first delivery.
+  const wasNormal = { 320: [206.8, 11.2, 308.8, 65.2], 360: [246.8, 11.2, 348.8, 65.2], 390: [276.8, 11.2, 378.8, 65.2], 768: [654.8, 11.2, 756.8, 65.2], 1280: [1166.8, 11.2, 1268.8, 65.2] };
+  const wasBlocked = { 320: [46, 11, 309, 65], 360: [86, 11, 349, 65] };
+  const wasMissing = { 320: [159.9, 11.2, 308.8, 50], 360: [199.9, 11.2, 348.8, 50], 390: [229.9, 11.2, 378.8, 50] };
+  const near = (actual, expected, label) => check(expected.every((value, i) => Math.abs(actual[i] - value) <= 1.2), `${label}: music pill at ${JSON.stringify(actual.map(Math.round))}, was ${JSON.stringify(expected.map(Math.round))}`);
+  const apart = (a, b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5;
+  const measure = (page) => page.evaluate(() => {
+    const box = (selector) => { const el = document.querySelector(selector); if (!el) return null; const r = el.getBoundingClientRect(); const shown = getComputedStyle(el).display !== 'none' && r.width > 0; return shown ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null; };
+    return { sfx: box('.sfx'), music: box('.music'), toggle: box('.sfx-toggle'), slider: box('.sfx-volume'), title: box('#envelope-title'), width: innerWidth };
+  });
+  const rect = (m) => [m.left, m.top, m.right, m.bottom];
+
+  for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932], [768, 1024], [844, 390], [1280, 720]]) {
+    for (const state of ['normal', 'blocked', 'unavailable']) {
+      const label = `${width}x${height} ${state}`;
+      if (state === 'unavailable') rmSync(audioFile, { force: true });
+      else resetFiles();
+      const { page } = await track({ now: START + 1000, viewport: { width, height }, expectErrors: state === 'unavailable' });
+      await page.getByTestId('envelope-scene').waitFor();
+      await page.getByTestId('sfx-control').waitFor();
+      await page.waitForTimeout(1200);
+      if (state === 'blocked') {
+        await page.evaluate(() => { window.__rejectPlay = true; });
+        await openEnvelope(page);
+        await page.waitForFunction(() => document.querySelector('[data-testid=music-player]')?.getAttribute('data-status') === 'blocked');
+      }
+      if (state === 'unavailable') await page.getByText('Music unavailable').waitFor({ timeout: 8000 });
+      await page.waitForTimeout(500);
+      const m = await measure(page);
+
+      // the music pill has not moved by a pixel
+      const anchor = { normal: wasNormal, blocked: wasBlocked, unavailable: wasMissing }[state][width];
+      if (anchor) near(rect(m.music), anchor, label);
+
+      const gone = state === 'blocked' && width <= 349; // the narrowest phones, during the "tap play" prompt
+      if (gone) {
+        equal(m.sfx, null, `${label}: the effects pill steps aside instead of covering the page`);
+      } else {
+        check(m.toggle.width >= 43.5 && m.toggle.height >= 43.5, `${label}: switch is at least 44px (${Math.round(m.toggle.width)}x${Math.round(m.toggle.height)})`);
+        check(m.sfx.left >= 0 && m.sfx.right <= m.width + 0.5, `${label}: effects control inside the screen`);
+        check(apart(m.sfx, m.music), `${label}: the two controls do not overlap`);
+        check(Math.abs(m.sfx.top - m.music.top) < 1, `${label}: one row, no wrapping (${Math.round(m.sfx.top)} vs ${Math.round(m.music.top)})`);
+      }
+      const compact = state !== 'normal' && width <= 600;
+      if (!gone && !compact) check(m.slider && m.slider.height >= 43.5 && m.slider.width >= 60, `${label}: slider is easy to grab (${m.slider && `${Math.round(m.slider.width)}x${Math.round(m.slider.height)}`})`);
+      if (!gone && compact) equal(m.slider, null, `${label}: slider waits until the music pill is back to normal`);
+      check(m.music.left >= 0 && m.music.right <= m.width + 0.5, `${label}: music control inside the screen`);
+      if (state === 'normal' && m.title) check(apart(m.sfx, m.title) && apart(m.music, m.title), `${label}: neither control sits on the heading`);
+      equal(await sidewaysScrollable(page), false, `${label}: no sideways scrolling`);
+
+      if (state === 'blocked' && width <= 430) {
+        await waitStatus(page, 'READING');
+        await page.waitForTimeout(500);
+        const covered = await page.evaluate(() => {
+          const pills = ['.sfx', '.music'].map((selector) => document.querySelector(selector)).filter((el) => el && getComputedStyle(el).display !== 'none').map((el) => el.getBoundingClientRect());
+          const overlaps = (a, b) => !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+          return [...document.querySelectorAll('[data-testid=letter-visible] p')].filter((p) => p.textContent.trim()).filter((p) => pills.some((pill) => overlaps(p.getBoundingClientRect(), pill))).map((p) => p.className);
+        });
+        equal(covered, [], `${label}: the controls do not sit on any line of the letter`);
+        // answering the prompt brings everything back
+        await page.evaluate(() => { window.__rejectPlay = false; });
+        await page.getByRole('button', { name: 'Play music' }).click();
+        await page.waitForFunction(() => document.querySelector('[data-testid=music-player]')?.getAttribute('data-status') === 'playing');
+        const back = await measure(page);
+        check(back.sfx && back.slider, `${label}: effects pill and slider return once the music is playing`);
+      }
+    }
+  }
 });
 
 await browser.close();

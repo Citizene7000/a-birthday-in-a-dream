@@ -33,5 +33,18 @@
     "sparkles": true,
     "confetti": true,
     "birthdayCake": true
+  },
+  "soundEffects": {
+    "enabled": true,
+    "volume": 0.65,
+    "sounds": {
+      "envelopeOpen": "/audio/sfx/envelope-open.mp3",
+      "letterEmerge": "/audio/sfx/letter-emerge.mp3",
+      "candleBlow": "/audio/sfx/candle-blow.mp3",
+      "magicalChime": "/audio/sfx/magical-chime.mp3",
+      "celebrationChime": "/audio/sfx/celebration-chime.mp3",
+      "sceneTransition": "/audio/sfx/scene-transition.mp3",
+      "buttonTap": "/audio/sfx/button-tap.mp3"
+    }
   }
 }

@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { DEFAULT_SFX_SOUNDS } from '../config/soundEffects';
 import type { BirthdayConfig } from '../types/birthday';
 
 export const rawConfig = () => ({
@@ -16,7 +17,11 @@ export const rawConfig = () => ({
   effects: { floatingFlowers: true, floatingHearts: true, sparkles: true, confetti: true, birthdayCake: true },
 });
 
-export const config = (): BirthdayConfig => ({ ...rawConfig(), music: { enabled: false, src: '', volume: 0.35 } });
+export const config = (): BirthdayConfig => ({
+  ...rawConfig(),
+  music: { enabled: false, src: '', volume: 0.35 },
+  soundEffects: { enabled: true, volume: 0.65, sounds: { ...DEFAULT_SFX_SOUNDS } },
+});
 
 /** The birthday start for the template config: 2027-01-15 00:00 in Ho Chi Minh City. */
 export const START = Date.parse('2027-01-14T17:00:00Z');

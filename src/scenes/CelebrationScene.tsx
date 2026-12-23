@@ -4,6 +4,7 @@ import { BirthdayCake, CANDLES } from '../components/BirthdayCake';
 import { Confetti } from '../components/Confetti';
 import { uiText } from '../config/uiText';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import type { SoundEffectsApi } from '../hooks/useSoundEffects';
 import type { BirthdayConfig } from '../types/birthday';
 import { splitGraphemes } from '../utils/graphemes';
 import { between, makeItems } from '../utils/random';
@@ -47,9 +48,11 @@ function WishLights() {
 
 export function CelebrationScene({
   config,
+  play,
   onComplete,
 }: {
   config: BirthdayConfig;
+  play: SoundEffectsApi['play'];
   onComplete: () => void;
 }) {
   const { effects, message, recipient } = config;
@@ -75,6 +78,20 @@ export function CelebrationScene({
   };
 
   useEffect(() => () => blowTimers.current.forEach(window.clearTimeout), []);
+
+  // Sound follows the candles' actual state, not the click: it plays only when a flame really goes
+  // out (so a second click, a re-render or a swipe over dark candles stays silent), and the sparkle
+  // follows once the last one is out. A swipe or the button puts several flames out within a
+  // moment; the sound engine lets one "blow" ring out rather than stacking five.
+  const litCount = lit.filter(Boolean).length;
+  const previousLit = useRef(litCount);
+  useEffect(() => {
+    const before = previousLit.current;
+    previousLit.current = litCount;
+    if (litCount >= before) return;
+    play('candleBlow');
+    if (litCount === 0) play('magicalChime', { delay: 0.45 });
+  }, [litCount, play]);
 
   useEffect(() => {
     scene.current?.querySelector<HTMLElement>('.headline')?.focus({ preventScroll: true });

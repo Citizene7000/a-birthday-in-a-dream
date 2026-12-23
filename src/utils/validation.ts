@@ -1,3 +1,4 @@
+import { DEFAULT_SFX_SOUNDS, DEFAULT_SFX_VOLUME, SFX_NAMES } from '../config/soundEffects';
 import type { BirthdayConfig, ValidationResult } from '../types/birthday';
 import { isSupportedTimeZone, isValidCalendarDate } from './dateUtils';
 
@@ -59,6 +60,7 @@ export function validateConfig(raw: unknown): ValidationResult {
   const countdown = section('countdown');
   const music = section('music');
   const effects = section('effects');
+  const soundEffects = section('soundEffects');
 
   const date = text(birthday, 'date', 'birthday.date');
   if (!date) errors.push('"birthday.date" is missing. Use the format YYYY-MM-DD.');
@@ -108,6 +110,47 @@ export function validateConfig(raw: unknown): ValidationResult {
     musicEnabled = false;
   }
 
+  // Sound effects are optional: a config written before they existed gets the shipped defaults.
+  let sfxVolume: number = DEFAULT_SFX_VOLUME;
+  if (typeof soundEffects.volume === 'number' && Number.isFinite(soundEffects.volume)) {
+    sfxVolume = Math.min(1, Math.max(0, soundEffects.volume));
+    if (sfxVolume !== soundEffects.volume) warnings.push('"soundEffects.volume" was limited to the 0–1 range.');
+  } else if (soundEffects.volume !== undefined) {
+    warnings.push('"soundEffects.volume" should be a number between 0 and 1.');
+  }
+
+  let rawSounds: Json = {};
+  if (isObject(soundEffects.sounds)) rawSounds = soundEffects.sounds;
+  else if (soundEffects.sounds !== undefined) {
+    warnings.push('"soundEffects.sounds" should be an object; the default sounds are used.');
+  }
+  const sounds = { ...DEFAULT_SFX_SOUNDS };
+  for (const name of SFX_NAMES) {
+    const value = rawSounds[name];
+    if (value === undefined) continue;
+    if (typeof value !== 'string') {
+      warnings.push(`"soundEffects.sounds.${name}" should be text; the default sound is used.`);
+      continue;
+    }
+    const path = value.trim();
+    if (path && /^[a-z][a-z0-9+.-]*:/i.test(path) && !/^https?:/i.test(path)) {
+      warnings.push(`"soundEffects.sounds.${name}" must be a site path or an http(s) address; that sound is off.`);
+      sounds[name] = '';
+    } else {
+      sounds[name] = path; // an empty string is a deliberate "no sound here"
+    }
+  }
+  for (const key of Object.keys(rawSounds)) {
+    if (!(SFX_NAMES as readonly string[]).includes(key)) {
+      warnings.push(`"soundEffects.sounds.${key}" is not a known sound and was ignored.`);
+    }
+  }
+  let sfxEnabled = flag(soundEffects, 'enabled', 'soundEffects.enabled', true);
+  if (sfxEnabled && SFX_NAMES.every((name) => !sounds[name])) {
+    warnings.push('"soundEffects.enabled" is true but no sound file is set; sound effects are off.');
+    sfxEnabled = false;
+  }
+
   if (errors.length > 0) return { ok: false, errors };
 
   const config: BirthdayConfig = {
@@ -136,6 +179,7 @@ export function validateConfig(raw: unknown): ValidationResult {
       confetti: flag(effects, 'confetti', 'effects.confetti', true),
       birthdayCake: flag(effects, 'birthdayCake', 'effects.birthdayCake', true),
     },
+    soundEffects: { enabled: sfxEnabled, volume: sfxVolume, sounds },
   };
 
   return { ok: true, config, warnings };

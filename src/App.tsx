@@ -4,11 +4,13 @@ import { ConfigErrorScreen } from './components/ConfigError';
 import { Decorations } from './components/Decorations';
 import { MusicPlayer } from './components/MusicPlayer';
 import { Sky, type Mood } from './components/Sky';
+import { SoundEffectsControl } from './components/SoundEffectsControl';
 import { uiText } from './config/uiText';
 import { useBackgroundMusic } from './hooks/useBackgroundMusic';
 import { useBirthdayConfig } from './hooks/useBirthdayConfig';
 import { useBirthdayStatus } from './hooks/useBirthdayStatus';
 import { usePageVisibility } from './hooks/usePageVisibility';
+import { useSoundEffects } from './hooks/useSoundEffects';
 import { BirthdayExperience } from './scenes/BirthdayExperience';
 import { CountdownScene } from './scenes/CountdownScene';
 import type { BirthdayConfig } from './types/birthday';
@@ -16,6 +18,7 @@ import type { BirthdayConfig } from './types/birthday';
 function Gift({ config }: { config: BirthdayConfig }) {
   const { phase, startMs, reevaluate } = useBirthdayStatus(config);
   const music = useBackgroundMusic(config.music);
+  const sfx = useSoundEffects(config.soundEffects);
   const [birthdayMood, setBirthdayMood] = useState<Mood>('dawn');
   const sawCountdown = useRef(phase === 'countdown');
   const mood: Mood = phase === 'countdown' ? 'twilight' : birthdayMood;
@@ -28,12 +31,17 @@ function Gift({ config }: { config: BirthdayConfig }) {
         {phase === 'countdown' ? (
           <CountdownScene key="countdown" config={config} target={startMs} onComplete={reevaluate} />
         ) : (
-          <BirthdayExperience key="birthday" config={config} music={music} onMoodChange={setBirthdayMood} />
+          <BirthdayExperience key="birthday" config={config} music={music} sfx={sfx} onMoodChange={setBirthdayMood} />
         )}
       </AnimatePresence>
       {/* a bloom of light, only when midnight arrives while someone is watching */}
       {phase === 'birthday' && sawCountdown.current && <div className="bloom" data-testid="bloom" aria-hidden="true" />}
-      {phase === 'birthday' && <MusicPlayer music={music} />}
+      {phase === 'birthday' && (
+        <div className="audio-controls" data-testid="audio-controls" data-music={music.enabled ? music.status : 'off'}>
+          <SoundEffectsControl sfx={sfx} />
+          <MusicPlayer music={music} />
+        </div>
+      )}
     </main>
   );
 }

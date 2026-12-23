@@ -141,3 +141,122 @@ describe('validateConfig: essential data', () => {
     expect(errorsFor({ birthday: { date: 'nope', timezone: 'Mars/Base' }, message: {} })).toHaveLength(3);
   });
 });
+
+describe('validateConfig: soundEffects', () => {
+  const withSfx = (soundEffects: unknown) => ({ ...valid(), soundEffects });
+  const sfxOf = (raw: unknown) => okConfig(raw).soundEffects;
+  const warningsFor = (raw: unknown) => {
+    const result = validateConfig(raw);
+    return result.ok ? result.warnings : [];
+  };
+
+  it('gives an existing config, written before sound effects existed, working defaults and no warning', () => {
+    const result = validateConfig(valid());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.warnings).toEqual([]);
+    expect(result.config.soundEffects.enabled).toBe(true);
+    expect(result.config.soundEffects.volume).toBe(0.65);
+    expect(result.config.soundEffects.sounds.envelopeOpen).toBe('/audio/sfx/envelope-open.mp3');
+    expect(Object.values(result.config.soundEffects.sounds).every((path) => path.startsWith('/audio/sfx/'))).toBe(true);
+  });
+
+  it('reads the block from the brief exactly as written', () => {
+    const sfx = sfxOf(
+      withSfx({
+        enabled: true,
+        volume: 0.4,
+        sounds: {
+          envelopeOpen: '/audio/sfx/a.mp3',
+          letterEmerge: '/audio/sfx/b.mp3',
+          candleBlow: '/audio/sfx/c.mp3',
+          magicalChime: '/audio/sfx/d.mp3',
+        },
+      }),
+    );
+    expect(sfx.volume).toBe(0.4);
+    expect(sfx.sounds.letterEmerge).toBe('/audio/sfx/b.mp3');
+    expect(sfx.sounds.magicalChime).toBe('/audio/sfx/d.mp3');
+    expect(sfx.sounds.celebrationChime).toBe('/audio/sfx/celebration-chime.mp3'); // not listed: default
+  });
+
+  it('can be switched off without touching the music', () => {
+    const config = okConfig(withSfx({ enabled: false }));
+    expect(config.soundEffects.enabled).toBe(false);
+    expect(config.music.enabled).toBe(true);
+    const music = okConfig({ ...valid(), music: { enabled: false, src: '' }, soundEffects: { enabled: true } });
+    expect(music.music.enabled).toBe(false);
+    expect(music.soundEffects.enabled).toBe(true);
+  });
+
+  it('limits the volume to 0–1 and falls back when it is not a number', () => {
+    expect(sfxOf(withSfx({ volume: 4 })).volume).toBe(1);
+    expect(sfxOf(withSfx({ volume: -1 })).volume).toBe(0);
+    expect(sfxOf(withSfx({ volume: 'loud' })).volume).toBe(0.65);
+    expect(warningsFor(withSfx({ volume: 4 })).join(' ')).toMatch(/soundEffects\.volume/);
+    expect(warningsFor(withSfx({ volume: 'loud' })).join(' ')).toMatch(/soundEffects\.volume/);
+  });
+
+  it('lets one sound be switched off with an empty path', () => {
+    const sfx = sfxOf(withSfx({ sounds: { candleBlow: '', magicalChime: '   ' } }));
+    expect(sfx.sounds.candleBlow).toBe('');
+    expect(sfx.sounds.magicalChime).toBe('');
+    expect(sfx.sounds.envelopeOpen).not.toBe('');
+    expect(warningsFor(withSfx({ sounds: { candleBlow: '' } }))).toEqual([]);
+  });
+
+  it('accepts site paths and http(s) addresses, and refuses other schemes', () => {
+    const sfx = sfxOf(
+      withSfx({
+        sounds: {
+          envelopeOpen: 'audio/x.mp3',
+          letterEmerge: 'https://cdn.example.com/y.mp3',
+          candleBlow: 'javascript:alert(1)',
+          magicalChime: 'data:audio/mp3;base64,AAAA',
+        },
+      }),
+    );
+    expect(sfx.sounds.envelopeOpen).toBe('audio/x.mp3');
+    expect(sfx.sounds.letterEmerge).toBe('https://cdn.example.com/y.mp3');
+    expect(sfx.sounds.candleBlow).toBe('');
+    expect(sfx.sounds.magicalChime).toBe('');
+    expect(warningsFor(withSfx({ sounds: { candleBlow: 'javascript:alert(1)' } })).join(' ')).toMatch(/candleBlow/);
+  });
+
+  it('never rejects the whole config for a sound-effects mistake: it warns and uses defaults', () => {
+    for (const bad of ['loud', 7, null, [], { sounds: 'nope' }, { sounds: { candleBlow: 5, mystery: '/x.mp3' } }, { enabled: 'sometimes' }]) {
+      const result = validateConfig(withSfx(bad));
+      expect(result.ok, JSON.stringify(bad)).toBe(true);
+      if (result.ok) {
+        expect(Object.values(result.config.soundEffects.sounds).every((path) => typeof path === 'string')).toBe(true);
+        expect(JSON.stringify(result.config)).not.toMatch(/undefined|null|NaN/);
+      }
+    }
+    expect(warningsFor(withSfx({ sounds: { mystery: '/x.mp3' } })).join(' ')).toMatch(/mystery/);
+    expect(sfxOf(withSfx({ sounds: { candleBlow: 5 } })).sounds.candleBlow).toBe('/audio/sfx/candle-blow.mp3');
+  });
+
+  it('turns itself off, with a warning, when it is on but every sound is blank', () => {
+    const blank = Object.fromEntries(
+      ['envelopeOpen', 'letterEmerge', 'candleBlow', 'magicalChime', 'celebrationChime', 'sceneTransition', 'buttonTap'].map((n) => [n, '']),
+    );
+    const result = validateConfig(withSfx({ enabled: true, sounds: blank }));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.config.soundEffects.enabled).toBe(false);
+      expect(result.warnings.join(' ')).toMatch(/no sound file/);
+    }
+  });
+
+  it('the shipped template validates cleanly and points at files that exist', async () => {
+    const { readFileSync, existsSync } = await import('node:fs');
+    const raw = JSON.parse(readFileSync('public/data/birthday.json', 'utf8')) as unknown;
+    const result = validateConfig(raw);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.warnings).toEqual([]);
+    for (const path of Object.values(result.config.soundEffects.sounds)) {
+      expect(existsSync(`public${path}`), path).toBe(true);
+    }
+  });
+});
