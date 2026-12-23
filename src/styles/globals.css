@@ -1,0 +1,1039 @@
+@import 'tailwindcss';
+
+/* Lato 2.0 is bundled because the Google Fonts build of Lato has no Vietnamese letters. */
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/lato-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/lato-bold.woff2') format('woff2');
+}
+
+/* The three hearts (♡ ♥ ❤) that the text fonts lack. unicode-range keeps it from touching any other character. */
+@font-face {
+  font-family: 'Dream Hearts';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/hearts.woff2') format('woff2');
+  unicode-range: U+2661, U+2665, U+2764;
+}
+
+/* Design tokens */
+@theme static {
+  --color-lavender: #c9b6f0;
+  --color-pink: #f6c9df;
+  --color-dream-blue: #c9ddf7;
+  --color-ivory: #fff9f2;
+  --color-champagne: #e8d5a6;
+  --color-deep-lavender: #77628f;
+  --color-soft-lavender: #f1ecfa;
+  --color-ink: #554b63;
+  /* derived: darker ink for headings on coloured sky, deeper gold for hairlines */
+  --color-ink-deep: #43354f;
+  --color-gold-deep: #c4a566;
+
+  --font-display: 'Cormorant Garamond', 'Dream Hearts', Georgia, 'Times New Roman', serif;
+  --font-script: 'Dancing Script', 'Dream Hearts', 'Segoe Script', 'Bradley Hand', cursive;
+  --font-body: 'Lato', 'Dream Hearts', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  --ease-dream: cubic-bezier(0.45, 0, 0.15, 1);
+  --shadow-soft: 0 18px 40px -18px rgb(85 60 120 / 0.42);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply m-0 overflow-hidden bg-soft-lavender font-body text-ink antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1 {
+    text-wrap: balance;
+    font-variant-numeric: lining-nums;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    outline: 3px solid #5b447a;
+    outline-offset: 3px;
+  }
+  /* headings receive focus for screen readers only; no ring needed */
+  h1:focus-visible {
+    outline: none;
+  }
+}
+
+@layer components {
+  /* ───────── layers ───────── */
+  .stage {
+    @apply fixed inset-0 isolate overflow-hidden;
+  }
+  .sky {
+    @apply absolute inset-0 overflow-hidden;
+    z-index: 0;
+  }
+  .decorations {
+    @apply pointer-events-none absolute inset-0;
+    z-index: 1;
+  }
+  .experience {
+    @apply absolute inset-0;
+    z-index: 2;
+  }
+  .scene {
+    @apply absolute inset-0 overflow-x-hidden overflow-y-auto;
+    z-index: 2;
+  }
+  .scene-inner {
+    /* positioned, so text always paints above confetti and other decoration inside a scene */
+    @apply relative flex min-h-full flex-col items-center justify-center text-center;
+    z-index: 1;
+    padding: 4.5rem 1.25rem 2rem;
+  }
+  .deco-layer {
+    @apply pointer-events-none absolute inset-0 overflow-hidden;
+  }
+
+  /* ───────── sky ───────── */
+  .sky-wash {
+    @apply absolute inset-0 opacity-0;
+    transition: opacity 2.4s ease;
+  }
+  .sky-wash[data-active='true'] {
+    @apply opacity-100;
+  }
+  .sky-twilight {
+    background: linear-gradient(180deg, #ab98d3 0%, #c9b6f0 26%, #ded1f5 54%, #f6c9df 82%, #fbe3ef 100%);
+  }
+  .sky-dawn {
+    background: linear-gradient(180deg, #c9ddf7 0%, #e1dbf7 38%, #f6d4e9 70%, #fff3ea 100%);
+  }
+  .sky-ivory {
+    background: radial-gradient(ellipse at 50% 45%, #fffdf9 0%, #fff5ea 48%, #f7e3ea 100%);
+  }
+  .sky-rose {
+    background: linear-gradient(180deg, #cfbcf1 0%, #eecbea 40%, #f9d2df 68%, #fbe7cf 100%);
+  }
+  .sky-finale {
+    background: linear-gradient(180deg, #b29fdf 0%, #cbb9ef 30%, #e7c7ea 66%, #f8d3e4 100%);
+  }
+  .sky-light {
+    @apply absolute inset-0;
+    background: radial-gradient(circle at 50% 42%, rgb(255 249 242 / 0.78), transparent 52%);
+    animation: breathe 9s ease-in-out infinite alternate;
+  }
+  .moon {
+    @apply absolute opacity-0;
+    top: 6%;
+    left: 7%;
+    width: clamp(48px, 8vw, 104px);
+    filter: drop-shadow(0 0 22px rgb(255 240 200 / 0.95));
+    transition: opacity 2.4s ease;
+  }
+  .sky[data-mood='twilight'] .moon,
+  .sky[data-mood='finale'] .moon {
+    @apply opacity-100;
+  }
+  .horizon {
+    @apply absolute inset-x-0 bottom-0;
+    height: clamp(130px, 26vh, 290px);
+    transition: opacity 2s ease;
+  }
+  .sky[data-mood='ivory'] .horizon {
+    opacity: 0.35;
+  }
+  .hills {
+    @apply absolute bottom-0 left-0 w-full;
+    height: 72%;
+    opacity: 0.82;
+  }
+  .castle {
+    @apply absolute;
+    right: 6%;
+    bottom: 38%;
+    width: clamp(78px, 13vw, 190px);
+  }
+  .castle-stone {
+    fill: #bca8e2;
+  }
+  .castle-roof {
+    fill: #9d85c6;
+  }
+  .castle-hill {
+    fill: #d9c9f2;
+  }
+  .castle-window {
+    fill: #ffe6a6;
+    filter: drop-shadow(0 0 3px #ffd77a);
+  }
+  .cloud-bank {
+    @apply absolute flex items-end;
+    left: -6%;
+    right: -6%;
+    bottom: -3%;
+  }
+  .cloud-bank svg {
+    flex: 1 0 26%;
+    margin-inline: -4.6%;
+    min-width: 150px;
+  }
+  .cloud-bank svg:nth-child(even) {
+    transform: translateY(22%);
+  }
+
+  /* ───────── drifting things ───────── */
+  .cloud {
+    @apply absolute left-0 block;
+    animation: cloud-drift linear infinite;
+  }
+  .drifter {
+    @apply absolute top-0 block;
+    animation: drift-fall linear infinite;
+  }
+  .drifter-rise {
+    animation-name: drift-rise;
+  }
+  .sway {
+    @apply block;
+    animation: sway ease-in-out infinite alternate;
+  }
+  .drifter svg,
+  .twinkle svg,
+  .cloud svg {
+    @apply block h-auto w-full;
+  }
+  .twinkle {
+    @apply absolute block;
+    animation: twinkle ease-in-out infinite;
+    filter: drop-shadow(0 0 4px rgb(255 244 214 / 0.9));
+  }
+  .mote {
+    @apply absolute block rounded-full;
+    background: radial-gradient(circle, #fff 0 25%, rgb(255 230 170 / 0.75) 45%, transparent 72%);
+    animation: mote ease-in-out infinite;
+  }
+  .confetti-layer {
+    z-index: 0;
+  }
+  .confetti {
+    @apply absolute top-0 block;
+    animation: confetti-fall linear both;
+  }
+
+  /* ───────── buttons ───────── */
+  .button {
+    @apply relative inline-flex cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-full border font-bold;
+    min-height: 48px;
+    padding: 0.75rem 1.7rem;
+    transition:
+      transform 0.25s var(--ease-dream),
+      box-shadow 0.25s var(--ease-dream);
+  }
+  .button:hover:not(:disabled) {
+    transform: translateY(-2px);
+  }
+  .button:active:not(:disabled) {
+    transform: translateY(0) scale(0.98);
+  }
+  .button-primary {
+    @apply text-ivory;
+    background: linear-gradient(180deg, #7e6897, #695481);
+    border-color: var(--color-champagne);
+    box-shadow:
+      var(--shadow-soft),
+      inset 0 0 0 3px rgb(255 249 242 / 0.16);
+  }
+  .button-quiet {
+    @apply text-ink-deep;
+    background: rgb(255 249 242 / 0.9);
+    border-color: var(--color-gold-deep);
+    box-shadow: 0 10px 24px -16px rgb(85 60 120 / 0.6);
+  }
+  .button-timer {
+    @apply absolute bottom-0 left-0 w-full bg-champagne;
+    height: 4px;
+    transform-origin: left;
+    animation: fill linear forwards;
+  }
+
+  /* ───────── countdown ───────── */
+  .countdown-scene .scene-inner {
+    gap: clamp(1rem, 3.5vh, 2.25rem);
+    padding-block: 2rem;
+  }
+  .countdown-heading h1 {
+    @apply font-display font-medium italic text-ink-deep;
+    max-width: 18ch;
+    margin-inline: auto;
+    font-size: clamp(2.2rem, min(8vw, 7svh), 3.7rem);
+    line-height: 1.06;
+    text-shadow: 0 1px 14px rgb(255 249 242 / 0.75);
+  }
+  .countdown-heading p {
+    @apply font-script font-semibold text-ink-deep;
+    margin-top: 0.5rem;
+    font-size: clamp(1.3rem, 5vw, 1.8rem);
+  }
+  .watch {
+    @apply relative shrink-0;
+    width: clamp(280px, min(90vw, 56svh), 440px);
+    aspect-ratio: 400 / 460;
+  }
+  .watch-case {
+    @apply absolute inset-0 h-full w-full;
+    filter: drop-shadow(0 22px 24px rgb(85 60 120 / 0.3));
+  }
+  .watch-face {
+    @apply absolute inset-x-0 bottom-0 overflow-hidden rounded-full;
+    aspect-ratio: 1;
+    container-type: inline-size;
+  }
+  .watch-orbit {
+    @apply absolute inset-0;
+    animation: spin 60s linear infinite;
+  }
+  .watch-orbit svg {
+    @apply absolute;
+    top: 1%;
+    left: 47%;
+    width: 6%;
+    filter: drop-shadow(0 0 6px #ffe3a3);
+  }
+  .dial {
+    @apply absolute flex flex-col items-center justify-center;
+  }
+  .dial-days {
+    top: 14%;
+    left: 18%;
+    width: 64%;
+    height: 36%;
+  }
+  .dial-hours,
+  .dial-minutes,
+  .dial-seconds {
+    @apply rounded-full;
+    width: 24%;
+    aspect-ratio: 1;
+    background: rgb(255 253 250 / 0.85);
+    box-shadow: 0 6px 14px -8px rgb(85 60 120 / 0.45);
+  }
+  .dial-hours {
+    top: 53%;
+    left: 12.5%;
+  }
+  .dial-minutes {
+    top: 61.5%;
+    left: 38%;
+  }
+  .dial-seconds {
+    top: 53%;
+    left: 63.5%;
+  }
+  .dial-ring {
+    @apply absolute inset-0 h-full w-full;
+    transform: rotate(-90deg);
+    fill: none;
+  }
+  .dial-track {
+    stroke: #e2d6f6;
+    stroke-width: 3;
+  }
+  .dial-progress {
+    stroke: var(--color-gold-deep);
+    stroke-width: 4.5;
+    stroke-linecap: round;
+    transition: stroke-dasharray 0.6s ease;
+  }
+  .dial-number {
+    @apply relative flex justify-center overflow-hidden font-display font-semibold;
+    height: 1.02em;
+    min-width: 2ch;
+    line-height: 1;
+    color: #574470;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .dial-days .dial-number {
+    font-size: 25cqw;
+    text-shadow: 0 0 20px rgb(232 213 166 / 0.95);
+  }
+  .dial:not(.dial-days) .dial-number {
+    font-size: 10.5cqw;
+  }
+  .dial-label {
+    @apply font-bold uppercase;
+    color: #665280;
+    font-size: max(10px, 3.2cqw);
+    letter-spacing: 0.24em;
+    padding-left: 0.24em;
+  }
+  .dial:not(.dial-days) .dial-label {
+    font-size: max(9px, 2.6cqw);
+    letter-spacing: 0.06em;
+    padding-left: 0.06em;
+  }
+
+  /* ───────── envelope ───────── */
+  .envelope-scene {
+    @apply flex flex-col items-center justify-center text-center;
+    /* the glow is wider than a phone: clip it rather than let the scene scroll sideways */
+    overflow: clip;
+    padding: 1.25rem;
+  }
+  .envelope-title {
+    @apply font-display font-medium italic text-ink-deep;
+    max-width: 15ch;
+    margin: 0 0 clamp(2rem, 8svh, 4.5rem);
+    font-size: clamp(2.2rem, min(8.6vw, 7.5svh), 3.6rem);
+    line-height: 1.08;
+  }
+  .envelope-hint {
+    margin-top: clamp(2.25rem, 8svh, 4.5rem);
+    font-size: 1.05rem;
+  }
+  /* the envelope's glow can reach past its box; text always stays above it */
+  .envelope-title,
+  .envelope-hint {
+    @apply relative;
+    z-index: 2;
+  }
+  .env-wrap {
+    --env-w: min(84vw, 28rem, 60svh);
+    @apply relative shrink-0;
+    width: var(--env-w);
+  }
+  .env-float[data-idle='true'] {
+    animation: bob 5.5s ease-in-out infinite;
+  }
+  .env-tilt {
+    @apply relative;
+    transition: transform 0.5s var(--ease-dream);
+  }
+  .env-tilt[data-idle='true']:focus-within {
+    transform: rotate(-1.4deg) scale(1.035);
+  }
+  .env-tilt[data-idle='true']:active {
+    transform: scale(0.98);
+  }
+  @media (hover: hover) {
+    .env-tilt[data-idle='true']:hover {
+      transform: rotate(-1.6deg) scale(1.035);
+    }
+    .env-tilt[data-idle='true']:hover .env-glow {
+      opacity: 0.75;
+    }
+  }
+  .env-tilt[data-idle='true']:focus-within .env-glow {
+    opacity: 0.75;
+  }
+  .env {
+    @apply relative block w-full;
+    aspect-ratio: 300 / 198;
+    perspective: 1100px;
+  }
+  .env > * {
+    @apply absolute block;
+  }
+  /* purely decorative layers never catch taps or sit over text */
+  .env-glow,
+  .env-floor,
+  .env-flap-shadow,
+  .seal-burst {
+    pointer-events: none;
+  }
+  .env-glow {
+    inset: -34% -22%;
+    z-index: 0;
+    opacity: 0;
+    background: radial-gradient(closest-side, rgb(255 229 160 / 0.95), rgb(246 201 223 / 0.6) 58%, transparent);
+    transition: opacity 0.5s ease;
+  }
+  .env-floor {
+    left: 6%;
+    right: 6%;
+    bottom: -15%;
+    height: 11%;
+    z-index: 0;
+    background: radial-gradient(closest-side, rgb(119 98 143 / 0.34), transparent);
+  }
+  .env-back {
+    inset: 0;
+    z-index: 1;
+    border-radius: 8px;
+    background: linear-gradient(180deg, #b39bde, #cdbbef 58%, #e3d6f6);
+    box-shadow: var(--shadow-soft);
+  }
+  .env-letter {
+    top: 5%;
+    left: 4%;
+    width: 92%;
+    height: 90%;
+    z-index: 2;
+  }
+  .env-front {
+    inset: 0;
+    z-index: 3;
+    overflow: hidden;
+    border-radius: 0 0 8px 8px;
+    filter: drop-shadow(0 -2px 4px rgb(110 70 130 / 0.14));
+  }
+  .env-front svg,
+  .env-flap svg,
+  .env-flap-shadow svg {
+    @apply block h-full w-full;
+  }
+  .env-name {
+    @apply absolute truncate text-center font-script font-semibold;
+    left: 14%;
+    right: 14%;
+    bottom: 8%;
+    font-size: calc(var(--env-w) * 0.062);
+    line-height: 1.5;
+    color: #6d4f7c;
+  }
+  .env-flap-shadow {
+    top: 2.5%;
+    left: 0;
+    width: 100%;
+    height: 62.6%;
+    z-index: 4;
+    fill: rgb(110 70 130 / 0.2);
+    filter: blur(3px);
+  }
+  .env-flap {
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 62.6%;
+    transform-style: preserve-3d;
+  }
+  .env-flap-face {
+    @apply absolute inset-0 block;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+  }
+  .env-flap-inside {
+    transform: rotateX(180deg);
+  }
+  .env-seal {
+    top: 59%;
+    left: 50%;
+    width: 21%;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    z-index: 6;
+  }
+  .env-seal svg {
+    @apply block h-full w-full;
+    filter: drop-shadow(0 4px 4px rgb(90 40 80 / 0.38));
+  }
+  .seal-burst {
+    top: 59%;
+    left: 50%;
+    z-index: 7;
+  }
+  .seal-burst span {
+    @apply absolute block rounded-full opacity-0;
+    box-shadow: 0 0 8px 1px rgb(255 232 180 / 0.85);
+    animation: burst 1.5s cubic-bezier(0.15, 0.7, 0.3, 1) forwards;
+  }
+  .env-button {
+    @apply absolute cursor-pointer rounded-2xl border-0 bg-transparent;
+    inset: -4% -2%;
+    z-index: 8;
+  }
+  .env-button:disabled {
+    cursor: default;
+  }
+
+  /* ───────── letter paper ───────── */
+  .paper {
+    background-color: var(--color-ivory);
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.55 0 0 0 0 0.42 0 0 0 0 0.35 0 0 0 0.11 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E"),
+      radial-gradient(ellipse at center, transparent 55%, rgb(232 213 166 / 0.3));
+    border-radius: 5px;
+    box-shadow:
+      0 1px 2px rgb(85 75 99 / 0.22),
+      var(--shadow-soft);
+  }
+  .paper-decor {
+    @apply pointer-events-none absolute inset-0 block;
+  }
+  .paper-border {
+    @apply absolute block;
+    inset: 2.6%;
+    border: 1px solid #d5bd84;
+    border-radius: 3px;
+    box-shadow:
+      inset 0 0 0 3px var(--color-ivory),
+      inset 0 0 0 4px rgb(201 182 240 / 0.75);
+  }
+  .corner {
+    @apply absolute block;
+    width: 23%;
+    height: auto;
+  }
+  .corner-tl {
+    top: 0;
+    left: 0;
+  }
+  .corner-tr {
+    top: 0;
+    right: 0;
+    transform: scaleX(-1);
+  }
+  .corner-bl {
+    bottom: 0;
+    left: 0;
+    transform: scaleY(-1);
+  }
+  .corner-br {
+    bottom: 0;
+    right: 0;
+    transform: scale(-1);
+  }
+  .paper-crest {
+    @apply absolute block;
+    top: 0;
+    left: 47%;
+    width: 6%;
+    margin-top: 6.5%;
+  }
+
+  .letter-scroll {
+    @apply absolute inset-0 overflow-x-hidden overflow-y-auto;
+  }
+  .letter-center {
+    @apply flex min-h-full items-center justify-center;
+    padding: 4.75rem 0.9rem 6.5rem;
+  }
+  .letter {
+    @apply relative shrink-0;
+    width: min(100%, 35rem);
+    /* children size themselves against the paper, not the page */
+    container-type: inline-size;
+    overflow-wrap: break-word;
+  }
+  .letter-body {
+    padding: 15cqw 9.5cqw 18cqw;
+  }
+  .letter-body p {
+    @apply relative opacity-0;
+    transition: opacity 0.7s ease;
+  }
+  .letter-body p[data-started='true'] {
+    @apply opacity-100;
+  }
+  .letter-title {
+    @apply text-center font-script font-semibold;
+    color: #6a4f86;
+    font-size: clamp(2.1rem, 9vw, 3.15rem);
+    line-height: 1.2;
+  }
+  .letter-greeting {
+    @apply text-center font-display font-semibold italic text-ink-deep;
+    margin-top: 0.4rem;
+    font-size: clamp(1.35rem, 5.4vw, 1.7rem);
+    line-height: 1.35;
+  }
+  .letter-paragraph {
+    margin-top: 1.1rem;
+    font-size: 1.05rem;
+    line-height: 1.85;
+  }
+  .letter-wish {
+    @apply text-center font-display font-medium italic;
+    margin-top: 1.75rem;
+    color: #5c4676;
+    font-size: clamp(1.3rem, 5.2vw, 1.55rem);
+    line-height: 1.45;
+  }
+  .letter-wish .typed {
+    background: linear-gradient(transparent 68%, rgb(232 213 166 / 0.55) 68% 90%, transparent 90%);
+  }
+  .letter-signature {
+    @apply text-right font-script font-medium;
+    margin-top: 1.4rem;
+    color: #6a4f86;
+    font-size: clamp(1.4rem, 5.8vw, 1.7rem);
+  }
+  .untyped {
+    visibility: hidden;
+  }
+  .type-cursor {
+    position: relative;
+  }
+  .type-cursor::after {
+    content: '';
+    position: absolute;
+    top: 0.1em;
+    left: 1px;
+    width: 2px;
+    height: 1em;
+    background: var(--color-deep-lavender);
+    animation: blink 1s steps(1) infinite;
+  }
+  .action-bar {
+    @apply absolute inset-x-0 bottom-0 flex justify-center;
+    padding: 2rem 1rem max(1rem, env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, rgb(255 245 236 / 0.96) 62%);
+  }
+
+  /* ───────── celebration ───────── */
+  .celebration-scene .scene-inner {
+    gap: clamp(0.5rem, 1.8svh, 1.25rem);
+    padding-block: 4.25rem 1.25rem;
+  }
+  .celebration-glow {
+    @apply pointer-events-none fixed inset-0;
+    background: radial-gradient(circle at 50% 56%, rgb(255 233 184 / 0.6), transparent 56%);
+    opacity: 0.7;
+  }
+  .celebration-scene[data-wished='true'] .celebration-glow {
+    animation: wish-glow 3s ease both;
+  }
+  .headline {
+    @apply font-display font-semibold uppercase;
+    color: #574074;
+    font-size: clamp(2.7rem, min(12.5vw, 10svh), 5.4rem);
+    line-height: 1;
+    letter-spacing: 0.025em;
+    text-shadow:
+      0 2px 0 var(--color-ivory),
+      0 0 30px rgb(255 226 150 / 0.95);
+  }
+  .headline-word {
+    @apply inline-block whitespace-nowrap;
+  }
+  .headline-letter {
+    @apply inline-block;
+    animation: rise 0.9s var(--ease-dream) both;
+  }
+  .celebration-heading p {
+    @apply font-script font-semibold text-ink-deep;
+    font-size: clamp(1.4rem, 6vw, 2rem);
+  }
+  .cake-wrap {
+    @apply relative shrink-0;
+    width: min(88vw, 27rem, 40svh);
+  }
+  .cake {
+    @apply block h-auto w-full overflow-visible;
+    /* sideways swipes blow candles; up and down still scrolls */
+    touch-action: pan-y;
+  }
+  .candles {
+    cursor: pointer;
+  }
+  .flame {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: flicker 0.9s ease-in-out infinite alternate;
+  }
+  .halo {
+    animation: halo 1.8s ease-in-out infinite alternate;
+  }
+  .smoke {
+    stroke-dasharray: 70;
+    animation: smoke 2.6s ease-out forwards;
+  }
+  .wish-lights {
+    @apply pointer-events-none absolute inset-0 block;
+  }
+  .wish-lights span {
+    @apply absolute block rounded-full opacity-0;
+    bottom: 72%;
+    background: #fff6d8;
+    box-shadow: 0 0 10px 3px rgb(255 213 118 / 0.9);
+    animation: ascend 3.4s ease-out both;
+  }
+  .celebration-actions {
+    @apply flex flex-col items-center gap-2;
+    min-height: 6.5rem;
+    font-size: 0.95rem;
+  }
+  .wish-made {
+    @apply font-script font-semibold text-ink-deep;
+    font-size: 1.6rem;
+  }
+
+  /* ───────── finale ───────── */
+  .final-scene .scene-inner {
+    gap: 1.5rem;
+  }
+  .final-card {
+    max-width: 40rem;
+    padding: 3.5rem 2rem;
+    background: radial-gradient(closest-side, rgb(255 249 242 / 0.92), rgb(255 249 242 / 0.55) 62%, transparent);
+  }
+  .final-heart {
+    @apply mx-auto mb-5 block;
+    width: 40px;
+    animation: heartbeat 3.2s ease-in-out infinite;
+  }
+  .final-card h1 {
+    @apply font-display font-medium italic text-ink-deep;
+    font-size: clamp(2.3rem, min(9vw, 8svh), 3.9rem);
+    line-height: 1.12;
+  }
+  .final-card p {
+    @apply font-script font-semibold;
+    margin-top: 1.25rem;
+    font-size: clamp(1.5rem, 6vw, 2rem);
+    color: #5c4676;
+  }
+
+  /* ───────── music, loading, errors ───────── */
+  .music {
+    @apply absolute flex items-center gap-1 rounded-full border p-1;
+    top: max(0.7rem, env(safe-area-inset-top));
+    right: 0.7rem;
+    z-index: 5;
+    background: rgb(255 249 242 / 0.9);
+    border-color: var(--color-champagne);
+    box-shadow: 0 8px 20px -14px rgb(85 60 120 / 0.7);
+  }
+  .music button {
+    @apply inline-flex cursor-pointer items-center justify-center rounded-full;
+    width: 44px;
+    height: 44px;
+    color: #5c4676;
+  }
+  .music button:hover {
+    background: var(--color-soft-lavender);
+  }
+  .music-note,
+  .music-off {
+    font-size: 0.8rem;
+  }
+  .music-note {
+    padding-left: 0.6rem;
+  }
+  .music-off {
+    padding: 0.55rem 0.85rem;
+    color: #665578;
+  }
+  .loading {
+    @apply absolute inset-0 grid place-items-center font-script font-semibold text-ink-deep;
+    z-index: 2;
+    font-size: 1.8rem;
+    animation: twinkle-soft 2.4s ease-in-out infinite;
+  }
+  .message-scene {
+    @apply grid place-items-center;
+    padding: 1.25rem;
+  }
+  .message-card {
+    @apply w-full rounded-3xl border text-center;
+    max-width: 30rem;
+    padding: 2rem 1.5rem 1.5rem;
+    background: rgb(255 249 242 / 0.94);
+    border-color: var(--color-champagne);
+    box-shadow: var(--shadow-soft);
+  }
+  .message-card h1 {
+    @apply font-display font-semibold text-ink-deep;
+    font-size: 2.1rem;
+    line-height: 1.15;
+  }
+  .message-card p {
+    margin: 0.75rem 0 1.5rem;
+    line-height: 1.7;
+  }
+  .message-card details {
+    @apply text-left;
+    margin-top: 1.5rem;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+  .message-card summary {
+    @apply cursor-pointer text-center;
+    min-height: 44px;
+    padding-block: 0.6rem;
+  }
+  .message-card ul {
+    @apply list-disc pl-5;
+  }
+  .message-flower {
+    @apply mx-auto mb-3 block;
+    width: 48px;
+    height: 48px;
+  }
+
+  .bloom {
+    @apply pointer-events-none absolute inset-0 opacity-0;
+    z-index: 4;
+    background: radial-gradient(circle at 50% 50%, #fffdf6, rgb(255 236 190 / 0.85) 30%, transparent 70%);
+    animation: bloom 2.6s ease-out both;
+  }
+}
+
+/* Short, wide screens (phones held sideways) */
+@media (max-height: 520px) {
+  .envelope-title {
+    margin-bottom: 2.4rem;
+    max-width: none;
+    font-size: 1.6rem;
+  }
+  .envelope-hint {
+    margin-top: 1.9rem;
+  }
+  .env-wrap {
+    --env-w: min(56vw, 54svh);
+  }
+  .cake-wrap {
+    width: min(60vw, 15rem);
+  }
+}
+
+@keyframes breathe {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+@keyframes cloud-drift {
+  from { transform: translate3d(-320px, 0, 0); }
+  to { transform: translate3d(calc(100vw + 40px), 0, 0); }
+}
+@keyframes drift-fall {
+  from { transform: translate3d(0, -10vh, 0) rotate(0deg); }
+  to { transform: translate3d(var(--drift), 110vh, 0) rotate(var(--spin)); }
+}
+@keyframes drift-rise {
+  from { transform: translate3d(0, 108vh, 0) rotate(-8deg); }
+  to { transform: translate3d(var(--drift), -12vh, 0) rotate(8deg); }
+}
+@keyframes sway {
+  from { transform: translateX(-14px); }
+  to { transform: translateX(14px); }
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 0.15; transform: scale(0.6); }
+  50% { opacity: 1; transform: scale(1); }
+}
+@keyframes twinkle-soft {
+  50% { opacity: 0.55; }
+}
+@keyframes mote {
+  0%, 100% { opacity: 0.15; transform: translate3d(0, 0, 0); }
+  50% { opacity: 0.95; transform: translate3d(8px, -34px, 0); }
+}
+@keyframes confetti-fall {
+  from { transform: translate3d(0, -10vh, 0) rotate3d(1, 0.6, 0.3, 0deg); }
+  to { transform: translate3d(var(--drift), 108vh, 0) rotate3d(1, 0.6, 0.3, var(--spin)); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-11px); }
+}
+@keyframes burst {
+  0% { opacity: 0; transform: translate(0, 0) scale(1); }
+  12% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(0.2); }
+}
+@keyframes fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes blink {
+  50% { opacity: 0; }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(0.5em) rotate(7deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes flicker {
+  from { transform: scale(0.94, 0.96) skewX(-3deg); }
+  to { transform: scale(1.05, 1.07) skewX(3deg); }
+}
+@keyframes halo {
+  from { opacity: 0.6; }
+  to { opacity: 1; }
+}
+@keyframes smoke {
+  0% { opacity: 0; stroke-dashoffset: 70; }
+  25% { opacity: 0.9; }
+  100% { opacity: 0; stroke-dashoffset: 0; transform: translateY(-14px); }
+}
+@keyframes ascend {
+  0% { opacity: 0; transform: translateY(0) scale(0.6); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-190px) scale(1); }
+}
+@keyframes wish-glow {
+  0% { opacity: 0.1; transform: scale(0.7); }
+  45% { opacity: 1; transform: scale(1.25); }
+  100% { opacity: 0.85; transform: scale(1.1); }
+}
+@keyframes heartbeat {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+@keyframes bloom {
+  0% { opacity: 0; transform: scale(0.3); }
+  30% { opacity: 0.95; }
+  100% { opacity: 0; transform: scale(1.8); }
+}
+
+/* Nothing keeps animating in a background tab. */
+[data-page-hidden] *,
+[data-page-hidden] *::before,
+[data-page-hidden] *::after {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.15s !important;
+    scroll-behavior: auto !important;
+  }
+  /* decorations hold still, fewer of them, and away from the middle of the screen */
+  .cloud {
+    animation: none !important;
+    transform: translateX(var(--rest));
+  }
+  .drifter {
+    animation: none !important;
+    top: var(--rest-top);
+    left: var(--rest-left) !important;
+  }
+  .drifter:nth-child(n + 5),
+  .twinkle:nth-child(n + 13),
+  .mote:nth-child(n + 8) {
+    display: none;
+  }
+  .twinkle,
+  .mote {
+    animation: none !important;
+    opacity: 0.7;
+  }
+  .sway,
+  .sky-light,
+  .watch-orbit,
+  .env-float,
+  .flame,
+  .halo,
+  .final-heart,
+  .loading {
+    animation: none !important;
+  }
+}

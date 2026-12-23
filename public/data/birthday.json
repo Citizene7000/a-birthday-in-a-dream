@@ -1,0 +1,37 @@
+{
+  "recipient": {
+    "name": "A Special Person",
+    "nickname": "Miyuki"
+  },
+  "birthday": {
+    "date": "2026-12-22",
+    "timezone": "Asia/Ho_Chi_Minh"
+  },
+  "message": {
+    "title": "Chúc Mừng Sinh Nhật!",
+    "greeting": "Happy Birthday, Miyuki!",
+    "paragraphs": [
+      "Thế là bạn lên 18 rồi đấy! Chúc mừng sinh nhật nhé! Chúc bạn tuổi mới luôn vui vẻ, gặp nhiều may mắn, làm mọi thứ mình thích đều thuận lợi. Mong là ngày nào cũng có chuyện vui để kể, ít gặp chuyện đau đầu và lúc nào cũng giữ được tinh thần thật tốt.",
+      "Mong bạn luôn giữ được năng lượng tích cực, thích gì thì cứ mạnh dạn thử, muốn gì thì cố gắng hết mình. Có những ngày vui thì cứ vui hết cỡ, còn những ngày không vui cũng đừng suy nghĩ nhiều quá nhé. Chúc cô gái tuổi 18 luôn hạnh phúc và mọi điều tốt đẹp nhất sẽ đến với bạn!"
+    ],
+    "finalWish": "Chúc mừng sinh nhật nhé! Tuổi 18 thật rực rỡ, thật nhiều niềm vui và luôn gặp những điều tuyệt vời! ♡",
+    "signature": "Best wishes! ♡"
+  },
+  "countdown": {
+    "enabled": true,
+    "title": "Something magical is coming...",
+    "subtitle": "A special day is waiting for you."
+  },
+  "music": {
+    "enabled": true,
+    "src": "/audio/birthday-lofi.mp3",
+    "volume": 0.35
+  },
+  "effects": {
+    "floatingFlowers": true,
+    "floatingHearts": true,
+    "sparkles": true,
+    "confetti": true,
+    "birthdayCake": true
+  }
+}
