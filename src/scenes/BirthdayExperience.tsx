@@ -57,7 +57,6 @@ export function BirthdayExperience({
           <EnvelopeScene
             key={`envelope-${run}`}
             status={status}
-            recipientName={config.recipient.name}
             focusOnMount={run > 0}
             onOpen={open}
             onFlapOpened={() => send('FLAP_OPENED')}

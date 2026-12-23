@@ -8,7 +8,6 @@ import type { ExperienceStatus } from '../state/experienceMachine';
 
 interface EnvelopeSceneProps {
   status: ExperienceStatus;
-  recipientName: string;
   /** True after a replay, so keyboard focus returns to the envelope. */
   focusOnMount: boolean;
   onOpen: () => void;
@@ -23,7 +22,6 @@ const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve,
 
 export function EnvelopeScene({
   status,
-  recipientName,
   focusOnMount,
   onOpen,
   onFlapOpened,
@@ -125,7 +123,6 @@ export function EnvelopeScene({
         <motion.div animate={{ opacity: letterHandedOver ? 0 : 1, y: letterHandedOver ? 90 : 0 }} transition={{ duration: 0.7 }}>
           <div data-part="stage">
             <Envelope
-              recipientName={recipientName}
               closed={!opening}
               sealBroken={sealBroken}
               flapAngle={flapAngle}
