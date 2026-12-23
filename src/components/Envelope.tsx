@@ -65,7 +65,7 @@ function SealBurst() {
 }
 
 export interface EnvelopeProps {
-  // recipientName: string;
+  recipientName: string;
   closed: boolean;
   sealBroken: boolean;
   /** Flap angle in degrees: 0 closed, 180 fully open. */
@@ -77,7 +77,7 @@ export interface EnvelopeProps {
 }
 
 export function Envelope({
-  // recipientName,
+  recipientName,
   closed,
   sealBroken,
   flapAngle,
